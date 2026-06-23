@@ -1,0 +1,709 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>📷 Camera Scaler App</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #0d0d0f;
+      --surface: #18181c;
+      --surface2: #222228;
+      --border: #2e2e38;
+      --accent: #6c63ff;
+      --accent2: #ff6584;
+      --text: #f0f0f5;
+      --text-muted: #888899;
+      --green: #3ecf8e;
+      --radius: 16px;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 20px;
+    }
+
+    header { text-align: center; margin-bottom: 24px; }
+    header h1 {
+      font-size: 2rem; font-weight: 800;
+      background: linear-gradient(135deg, var(--accent), var(--accent2));
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+    header p { color: var(--text-muted); font-size: 0.9rem; margin-top: 4px; }
+
+    /* ── ERROR BANNER ── */
+    #errorBanner {
+      display: none;
+      background: linear-gradient(135deg, #2a0a0a, #3a0f0f);
+      border: 1.5px solid #ff4d6d;
+      border-radius: 12px;
+      padding: 16px 20px;
+      margin-bottom: 20px;
+      width: 100%; max-width: 720px;
+      font-size: 0.88rem; line-height: 1.6;
+      color: #ffb3be;
+    }
+    #errorBanner strong { color: #ff6b80; display: block; margin-bottom: 6px; font-size: 1rem; }
+    #errorBanner code {
+      background: rgba(255,255,255,0.08);
+      border-radius: 4px; padding: 2px 7px;
+      font-family: monospace; font-size: 0.85em; color: #ffd6dd;
+    }
+    #errorBanner ul { padding-left: 18px; margin-top: 8px; }
+    #errorBanner ul li { margin-bottom: 4px; }
+
+    .app-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 24px;
+      width: 100%; max-width: 720px;
+      box-shadow: 0 20px 60px rgba(0,0,0,0.5);
+    }
+
+    /* ── VIDEO ── */
+    .video-wrapper {
+      position: relative; width: 100%; aspect-ratio: 16/9;
+      background: #000; border-radius: 12px; overflow: hidden;
+      border: 2px solid var(--border);
+    }
+    .video-wrapper video {
+      width: 100%; height: 100%; object-fit: cover; display: block;
+      transform-origin: center center; transition: transform 0.1s ease;
+    }
+
+    .grid-overlay { position: absolute; inset: 0; pointer-events: none; display: none; }
+    .grid-overlay.show { display: block; }
+    .grid-overlay svg { width: 100%; height: 100%; }
+
+    .corner {
+      position: absolute; width: 22px; height: 22px;
+      border-color: var(--accent); border-style: solid; opacity: 0.8;
+    }
+    .corner.tl { top:8px; left:8px; border-width:3px 0 0 3px; border-radius:4px 0 0 0; }
+    .corner.tr { top:8px; right:8px; border-width:3px 3px 0 0; border-radius:0 4px 0 0; }
+    .corner.bl { bottom:8px; left:8px; border-width:0 0 3px 3px; border-radius:0 0 0 4px; }
+    .corner.br { bottom:8px; right:8px; border-width:0 3px 3px 0; border-radius:0 0 4px 0; }
+
+    .status-badge {
+      position: absolute; top: 12px; left: 50%; transform: translateX(-50%);
+      background: rgba(0,0,0,0.6); color: var(--green);
+      font-size: 0.7rem; font-weight: 700; padding: 4px 12px;
+      border-radius: 999px; display: none; align-items: center; gap: 6px;
+      backdrop-filter: blur(6px); border: 1px solid rgba(62,207,142,0.3);
+    }
+    .status-badge .dot {
+      width: 6px; height: 6px; border-radius: 50%;
+      background: var(--green); animation: blink 1.2s infinite;
+    }
+    @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.2} }
+
+    .zoom-badge {
+      position: absolute; bottom: 12px; right: 12px;
+      background: rgba(108,99,255,0.85); color: #fff;
+      font-size: 0.75rem; font-weight: 700; padding: 4px 10px;
+      border-radius: 999px; min-width: 52px; text-align: center;
+    }
+
+    .placeholder {
+      position: absolute; inset: 0;
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      gap: 12px; color: var(--text-muted);
+    }
+    .placeholder svg { opacity: 0.3; }
+    .placeholder p { font-size: 0.9rem; }
+
+    /* ── CONTROLS ── */
+    .controls { margin-top: 20px; display: flex; flex-direction: column; gap: 18px; }
+
+    .control-group label {
+      display: flex; justify-content: space-between;
+      font-size: 0.82rem; font-weight: 600; color: var(--text-muted);
+      margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.06em;
+    }
+    .control-group label span { color: var(--accent); font-weight: 700; }
+
+    input[type=range] {
+      -webkit-appearance: none; appearance: none;
+      width: 100%; height: 6px; border-radius: 999px; outline: none; cursor: pointer;
+    }
+    input[type=range]:disabled { opacity: 0.35; cursor: not-allowed; }
+
+    #zoomSlider { background: linear-gradient(to right, var(--accent) var(--pct,0%), var(--surface2) var(--pct,0%)); }
+    #zoomSlider::-webkit-slider-thumb {
+      -webkit-appearance: none; width: 20px; height: 20px; border-radius: 50%;
+      background: var(--accent); box-shadow: 0 0 0 4px rgba(108,99,255,0.25);
+    }
+    #brightnessSlider { background: linear-gradient(to right, #f9c74f var(--pct2,50%), var(--surface2) var(--pct2,50%)); }
+    #brightnessSlider::-webkit-slider-thumb {
+      -webkit-appearance: none; width: 20px; height: 20px; border-radius: 50%;
+      background: #f9c74f; box-shadow: 0 0 0 4px rgba(249,199,79,0.25);
+    }
+    #contrastSlider { background: linear-gradient(to right, var(--accent2) var(--pct3,50%), var(--surface2) var(--pct3,50%)); }
+    #contrastSlider::-webkit-slider-thumb {
+      -webkit-appearance: none; width: 20px; height: 20px; border-radius: 50%;
+      background: var(--accent2); box-shadow: 0 0 0 4px rgba(255,101,132,0.25);
+    }
+
+    .btn-row { display: flex; flex-wrap: wrap; gap: 10px; }
+    .btn {
+      flex: 1; min-width: 110px; padding: 12px 18px;
+      border: none; border-radius: 10px; font-size: 0.88rem; font-weight: 700;
+      cursor: pointer; transition: all 0.18s ease;
+      display: flex; align-items: center; justify-content: center; gap: 7px;
+    }
+    .btn:active { transform: scale(0.96); }
+    .btn-primary { background: linear-gradient(135deg, var(--accent), #8b80ff); color: #fff; box-shadow: 0 4px 15px rgba(108,99,255,0.35); }
+    .btn-primary:hover { box-shadow: 0 6px 20px rgba(108,99,255,0.55); }
+    .btn-primary:disabled { opacity: 0.4; cursor: not-allowed; box-shadow: none; }
+    .btn-danger { background: linear-gradient(135deg, #ff4d6d, var(--accent2)); color: #fff; }
+    .btn-danger:disabled { opacity: 0.35; cursor: not-allowed; }
+    .btn-outline { background: transparent; color: var(--text); border: 1.5px solid var(--border); }
+    .btn-outline:hover { border-color: var(--accent); color: var(--accent); }
+    .btn-outline:disabled { opacity: 0.35; cursor: not-allowed; }
+    .btn-green { background: linear-gradient(135deg, var(--green), #2fb573); color: #fff; }
+    .btn-green:disabled { opacity: 0.35; cursor: not-allowed; }
+
+    .toggles-row { display: flex; flex-wrap: wrap; gap: 12px; }
+    .toggle-item {
+      display: flex; align-items: center; gap: 9px;
+      font-size: 0.82rem; color: var(--text-muted); font-weight: 600;
+      cursor: pointer; user-select: none;
+    }
+    .toggle-item input[type=checkbox] { display: none; }
+    .toggle-track {
+      width: 38px; height: 20px; border-radius: 999px;
+      background: var(--surface2); border: 1.5px solid var(--border); position: relative;
+    }
+    .toggle-track::after {
+      content: ''; position: absolute; top: 2px; left: 2px;
+      width: 14px; height: 14px; border-radius: 50%;
+      background: var(--text-muted); transition: transform 0.2s, background 0.2s;
+    }
+    input[type=checkbox]:checked + .toggle-track { background: var(--accent); border-color: var(--accent); }
+    input[type=checkbox]:checked + .toggle-track::after { transform: translateX(18px); background: #fff; }
+
+    .presets { display: flex; gap: 8px; flex-wrap: wrap; }
+    .preset-btn {
+      padding: 6px 14px; border-radius: 8px;
+      background: var(--surface2); border: 1.5px solid var(--border);
+      color: var(--text-muted); font-size: 0.8rem; font-weight: 700;
+      cursor: pointer; transition: all 0.15s;
+    }
+    .preset-btn:hover, .preset-btn.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+    .info-bar {
+      display: flex; gap: 16px; flex-wrap: wrap;
+      padding: 14px 16px; background: var(--surface2);
+      border-radius: 10px; border: 1px solid var(--border);
+    }
+    .info-item { display: flex; flex-direction: column; gap: 2px; }
+    .info-item .label { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-muted); }
+    .info-item .value { font-size: 0.88rem; font-weight: 700; color: var(--text); }
+
+    .snapshot-section { margin-top: 20px; }
+    .snapshot-section h3 { font-size: 0.85rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 12px; }
+    .snapshots-grid { display: flex; gap: 10px; flex-wrap: wrap; }
+    .snap-thumb {
+      width: 80px; height: 55px; border-radius: 8px; object-fit: cover;
+      border: 2px solid var(--border); cursor: pointer; transition: all 0.15s;
+    }
+    .snap-thumb:hover { border-color: var(--accent); transform: scale(1.05); }
+
+    .divider { height: 1px; background: var(--border); margin: 4px 0; }
+    .section-title { font-size: 0.75rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-muted); margin-bottom: 10px; }
+
+    #toast {
+      position: fixed; bottom: 30px; left: 50%;
+      transform: translateX(-50%) translateY(20px);
+      background: var(--surface); color: var(--text);
+      padding: 10px 20px; border-radius: 999px;
+      font-size: 0.85rem; font-weight: 600;
+      border: 1px solid var(--border);
+      box-shadow: 0 8px 25px rgba(0,0,0,0.4);
+      opacity: 0; pointer-events: none;
+      transition: opacity 0.3s, transform 0.3s;
+      z-index: 9999;
+    }
+    #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+    #captureCanvas { display: none; }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>📷 Camera Scaler</h1>
+  <p>Live camera with real-time zoom, scale &amp; filters</p>
+</header>
+
+<!-- ERROR BANNER -->
+<div id="errorBanner">
+  <strong>⚠️ Camera API Not Available</strong>
+  <span id="errorMsg"></span>
+</div>
+
+<div class="app-card">
+
+  <div class="video-wrapper" id="videoWrapper">
+    <video id="video" autoplay playsinline muted></video>
+
+    <div class="grid-overlay" id="gridOverlay">
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">
+        <line x1="33.3" y1="0" x2="33.3" y2="100" stroke="rgba(108,99,255,0.35)" stroke-width="0.4"/>
+        <line x1="66.6" y1="0" x2="66.6" y2="100" stroke="rgba(108,99,255,0.35)" stroke-width="0.4"/>
+        <line x1="0" y1="33.3" x2="100" y2="33.3" stroke="rgba(108,99,255,0.35)" stroke-width="0.4"/>
+        <line x1="0" y1="66.6" x2="100" y2="66.6" stroke="rgba(108,99,255,0.35)" stroke-width="0.4"/>
+      </svg>
+    </div>
+
+    <div class="corner tl"></div>
+    <div class="corner tr"></div>
+    <div class="corner bl"></div>
+    <div class="corner br"></div>
+
+    <div class="status-badge" id="statusBadge">
+      <div class="dot"></div> LIVE
+    </div>
+
+    <div class="zoom-badge" id="zoomBadge">1.0×</div>
+
+    <div class="placeholder" id="placeholder">
+      <svg width="64" height="64" fill="none" viewBox="0 0 24 24">
+        <path d="M15 10l4.55-2.27A1 1 0 0121 8.72v6.56a1 1 0 01-1.45.9L15 14M4 8h9a2 2 0 012 2v4a2 2 0 01-2 2H4a2 2 0 01-2-2v-4a2 2 0 012-2z"
+          stroke="#888" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <p>Press <strong>Start Camera</strong> to begin</p>
+    </div>
+  </div>
+
+  <canvas id="captureCanvas"></canvas>
+
+  <div class="controls">
+
+    <div class="btn-row">
+      <button class="btn btn-primary" id="startBtn" onclick="startCamera()">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+        Start Camera
+      </button>
+      <button class="btn btn-danger" id="stopBtn" onclick="stopCamera()" disabled>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
+        Stop
+      </button>
+      <button class="btn btn-outline" id="flipBtn" onclick="flipCamera()" disabled>🔄 Flip</button>
+      <button class="btn btn-green" id="snapBtn" onclick="takeSnapshot()" disabled>📸 Snap</button>
+    </div>
+
+    <div class="divider"></div>
+
+    <div>
+      <p class="section-title">🔍 Zoom / Scale</p>
+      <div class="control-group">
+        <label>Zoom Level <span id="zoomVal">1.0×</span></label>
+        <input type="range" id="zoomSlider" min="1" max="5" step="0.05" value="1" disabled oninput="onZoom(this)">
+      </div>
+      <div class="presets" style="margin-top:10px">
+        <button class="preset-btn active" onclick="setZoomPreset(1,this)">1×</button>
+        <button class="preset-btn" onclick="setZoomPreset(1.5,this)">1.5×</button>
+        <button class="preset-btn" onclick="setZoomPreset(2,this)">2×</button>
+        <button class="preset-btn" onclick="setZoomPreset(3,this)">3×</button>
+        <button class="preset-btn" onclick="setZoomPreset(5,this)">5×</button>
+      </div>
+    </div>
+
+    <div class="divider"></div>
+
+    <div>
+      <p class="section-title">🎨 Filters &amp; Adjustments</p>
+      <div class="control-group" style="margin-bottom:12px">
+        <label>Brightness <span id="brightVal">100%</span></label>
+        <input type="range" id="brightnessSlider" min="0" max="200" step="1" value="100" disabled oninput="onFilter()">
+      </div>
+      <div class="control-group">
+        <label>Contrast <span id="contrastVal">100%</span></label>
+        <input type="range" id="contrastSlider" min="0" max="200" step="1" value="100" disabled oninput="onFilter()">
+      </div>
+    </div>
+
+    <div class="divider"></div>
+
+    <div>
+      <p class="section-title">⚙️ Options</p>
+      <div class="toggles-row">
+        <label class="toggle-item">
+          <input type="checkbox" id="gridToggle" onchange="toggleGrid()">
+          <div class="toggle-track"></div> Grid Overlay
+        </label>
+        <label class="toggle-item">
+          <input type="checkbox" id="mirrorToggle" onchange="toggleMirror()">
+          <div class="toggle-track"></div> Mirror Mode
+        </label>
+        <label class="toggle-item">
+          <input type="checkbox" id="grayscaleToggle" onchange="onFilter()">
+          <div class="toggle-track"></div> Grayscale
+        </label>
+      </div>
+    </div>
+
+    <div class="divider"></div>
+
+    <div class="info-bar">
+      <div class="info-item"><span class="label">Resolution</span><span class="value" id="infoRes">—</span></div>
+      <div class="info-item"><span class="label">Zoom</span><span class="value" id="infoZoom">1.0×</span></div>
+      <div class="info-item"><span class="label">Camera</span><span class="value" id="infoCam">—</span></div>
+      <div class="info-item"><span class="label">Snapshots</span><span class="value" id="infoSnaps">0</span></div>
+      <div class="info-item"><span class="label">Protocol</span><span class="value" id="infoProtocol">—</span></div>
+    </div>
+
+  </div>
+
+  <div class="snapshot-section" id="snapSection" style="display:none">
+    <h3>📷 Captured Snapshots</h3>
+    <div class="snapshots-grid" id="snapsGrid"></div>
+  </div>
+
+</div>
+
+<div id="toast"></div>
+
+<script>
+  // ── STATE ──
+  let stream      = null;
+  let facingMode  = 'user';
+  let currentZoom = 1;
+  let isMirrored  = false;
+  let snapCount   = 0;
+
+  const video        = document.getElementById('video');
+  const zoomSlider   = document.getElementById('zoomSlider');
+  const brightSlider = document.getElementById('brightnessSlider');
+  const contrastSldr = document.getElementById('contrastSlider');
+  const zoomBadge    = document.getElementById('zoomBadge');
+  const placeholder  = document.getElementById('placeholder');
+  const statusBadge  = document.getElementById('statusBadge');
+  const canvas       = document.getElementById('captureCanvas');
+  const ctx          = canvas.getContext('2d');
+  const errorBanner  = document.getElementById('errorBanner');
+  const errorMsg     = document.getElementById('errorMsg');
+
+  // ── ENVIRONMENT CHECK ON LOAD ──
+  window.addEventListener('DOMContentLoaded', () => {
+    const protocol = location.protocol;
+    document.getElementById('infoProtocol').textContent = protocol;
+
+    // Check if mediaDevices API exists
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+
+      // Try to polyfill older browsers
+      navigator.mediaDevices = navigator.mediaDevices || {};
+      const getUserMedia =
+        navigator.getUserMedia ||
+        navigator.webkitGetUserMedia ||
+        navigator.mozGetUserMedia ||
+        navigator.msGetUserMedia;
+
+      if (getUserMedia) {
+        // Wrap old API into a Promise-based polyfill
+        navigator.mediaDevices.getUserMedia = (constraints) => {
+          return new Promise((resolve, reject) => {
+            getUserMedia.call(navigator, constraints, resolve, reject);
+          });
+        };
+        toast('⚠️ Using legacy camera API — some features may differ');
+      } else {
+        // Truly no camera API available
+        showError(protocol);
+        document.getElementById('startBtn').disabled = true;
+        return;
+      }
+    }
+
+    // Warn if not secure context (file://)
+    if (protocol === 'file:') {
+      showError(protocol);
+    }
+  });
+
+  function showError(protocol) {
+    errorBanner.style.display = 'block';
+
+    if (protocol === 'file:') {
+      errorMsg.innerHTML = `
+        Your browser blocks camera access on <code>file://</code> pages.<br>
+        <strong>Fix — choose one of these options:</strong>
+        <ul>
+          <li>
+            <strong>Option 1 – VS Code Live Server:</strong>
+            Install the <em>Live Server</em> extension → right-click the file → <em>"Open with Live Server"</em>
+          </li>
+          <li>
+            <strong>Option 2 – Python (no install needed):</strong>
+            Open terminal in the file folder and run:<br>
+            <code>python -m http.server 8080</code>
+            then open <code>http://localhost:8080</code>
+          </li>
+          <li>
+            <strong>Option 3 – Node.js:</strong>
+            Run <code>npx serve .</code> in the folder, then open the printed URL
+          </li>
+          <li>
+            <strong>Option 4 – Chrome flag (temporary):</strong>
+            Open Chrome, go to <code>chrome://flags/#unsafely-treat-insecure-origin-as-secure</code>,
+            add <code>file://</code> to the list, and relaunch
+          </li>
+        </ul>`;
+    } else {
+      errorMsg.innerHTML = `
+        <code>navigator.mediaDevices.getUserMedia</code> is not supported in this browser.<br>
+        Please use a modern browser: <strong>Chrome, Firefox, Edge, or Safari 14+</strong>`;
+    }
+  }
+
+  // ── START CAMERA ──
+  async function startCamera() {
+    // Guard: make sure API is available
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      toast('❌ Camera API not available. See the error message above.');
+      return;
+    }
+
+    try {
+      if (stream) stopCamera();
+
+      document.getElementById('startBtn').disabled = true;
+      toast('🔄 Requesting camera access...');
+
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: facingMode,
+          width:  { ideal: 1920 },
+          height: { ideal: 1080 }
+        },
+        audio: false
+      });
+
+      video.srcObject = stream;
+
+      await new Promise((resolve, reject) => {
+        video.onloadedmetadata = resolve;
+        video.onerror = reject;
+        setTimeout(reject, 8000); // timeout after 8s
+      });
+
+      await video.play();
+
+      // Update info
+      const track    = stream.getVideoTracks()[0];
+      const settings = track.getSettings();
+      document.getElementById('infoRes').textContent =
+        (settings.width && settings.height)
+          ? `${settings.width}×${settings.height}`
+          : `${video.videoWidth}×${video.videoHeight}`;
+      document.getElementById('infoCam').textContent =
+        facingMode === 'user' ? 'Front 🤳' : 'Rear 📷';
+
+      placeholder.style.display    = 'none';
+      statusBadge.style.display    = 'flex';
+
+      setDisabled(false);
+      applyAll();
+      toast('✅ Camera started!');
+
+    } catch (err) {
+      console.error('Camera error:', err);
+      document.getElementById('startBtn').disabled = false;
+
+      let msg = '❌ ';
+      if (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError') {
+        msg += 'Camera permission denied. Please allow access in your browser settings.';
+      } else if (err.name === 'NotFoundError' || err.name === 'DevicesNotFoundError') {
+        msg += 'No camera found on this device.';
+      } else if (err.name === 'NotReadableError' || err.name === 'TrackStartError') {
+        msg += 'Camera is already in use by another app.';
+      } else if (err.name === 'OverconstrainedError') {
+        msg += 'Camera does not support the requested settings. Trying basic mode...';
+        tryBasicCamera();
+        return;
+      } else if (err.name === 'SecurityError') {
+        msg += 'Security error — make sure you are on HTTPS or localhost.';
+        showError(location.protocol);
+      } else {
+        msg += err.message || 'Unknown error.';
+      }
+
+      toast(msg, 5000);
+    }
+  }
+
+  // Fallback: try with minimal constraints
+  async function tryBasicCamera() {
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+      video.srcObject = stream;
+      await video.play();
+      placeholder.style.display = 'none';
+      statusBadge.style.display = 'flex';
+      setDisabled(false);
+      applyAll();
+      toast('✅ Camera started (basic mode)');
+    } catch (e) {
+      toast('❌ Could not start camera: ' + e.message, 5000);
+      document.getElementById('startBtn').disabled = false;
+    }
+  }
+
+  // ── STOP ──
+  function stopCamera() {
+    if (!stream) return;
+    stream.getTracks().forEach(t => t.stop());
+    stream = null;
+    video.srcObject = null;
+    placeholder.style.display = 'flex';
+    statusBadge.style.display = 'none';
+    setDisabled(true);
+    document.getElementById('infoRes').textContent = '—';
+    document.getElementById('infoCam').textContent = '—';
+    toast('🛑 Camera stopped');
+  }
+
+  // ── FLIP ──
+  async function flipCamera() {
+    facingMode = facingMode === 'user' ? 'environment' : 'user';
+    await startCamera();
+  }
+
+  // ── ZOOM ──
+  function onZoom(el) {
+    currentZoom = parseFloat(el.value);
+    updateZoom();
+  }
+
+  function updateZoom() {
+    const z   = currentZoom;
+    const pct = ((z - 1) / (5 - 1)) * 100;
+    zoomSlider.style.setProperty('--pct', pct + '%');
+    zoomSlider.value = z;
+
+    const mx = isMirrored ? -1 : 1;
+    video.style.transform = `scaleX(${mx}) scale(${z})`;
+
+    zoomBadge.textContent = z.toFixed(1) + '×';
+    document.getElementById('zoomVal').textContent  = z.toFixed(2) + '×';
+    document.getElementById('infoZoom').textContent = z.toFixed(2) + '×';
+  }
+
+  function setZoomPreset(val, btn) {
+    currentZoom = val;
+    updateZoom();
+    document.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+  }
+
+  // ── FILTERS ──
+  function onFilter() {
+    const b    = brightSlider.value;
+    const c    = contrastSldr.value;
+    const pct2 = (b / 200) * 100;
+    const pct3 = (c / 200) * 100;
+    brightSlider.style.setProperty('--pct2', pct2 + '%');
+    contrastSldr.style.setProperty('--pct3', pct3 + '%');
+    document.getElementById('brightVal').textContent   = b + '%';
+    document.getElementById('contrastVal').textContent = c + '%';
+    applyAll();
+  }
+
+  function applyAll() {
+    const b    = brightSlider.value;
+    const c    = contrastSldr.value;
+    const gray = document.getElementById('grayscaleToggle').checked;
+    video.style.filter = `${gray ? 'grayscale(1) ' : ''}brightness(${b}%) contrast(${c}%)`;
+  }
+
+  // ── TOGGLES ──
+  function toggleGrid() {
+    const show = document.getElementById('gridToggle').checked;
+    document.getElementById('gridOverlay').classList.toggle('show', show);
+  }
+
+  function toggleMirror() {
+    isMirrored = document.getElementById('mirrorToggle').checked;
+    updateZoom();
+  }
+
+  // ── SNAPSHOT ──
+  function takeSnapshot() {
+    if (!stream) return;
+    canvas.width  = video.videoWidth  || 640;
+    canvas.height = video.videoHeight || 480;
+
+    ctx.save();
+    if (isMirrored) { ctx.translate(canvas.width, 0); ctx.scale(-1, 1); }
+    ctx.filter = video.style.filter || 'none';
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    ctx.restore();
+
+    const dataURL = canvas.toDataURL('image/jpeg', 0.92);
+    snapCount++;
+    document.getElementById('infoSnaps').textContent = snapCount;
+
+    const section = document.getElementById('snapSection');
+    const grid    = document.getElementById('snapsGrid');
+    section.style.display = 'block';
+
+    const img = document.createElement('img');
+    img.className = 'snap-thumb';
+    img.src = dataURL;
+    img.title = `Snapshot ${snapCount} — click to download`;
+    img.onclick = () => downloadSnap(dataURL, snapCount);
+    grid.prepend(img);
+
+    // Flash effect
+    const wrapper = document.getElementById('videoWrapper');
+    wrapper.style.outline = '3px solid #fff';
+    setTimeout(() => wrapper.style.outline = '', 180);
+
+    toast(`📸 Snapshot ${snapCount} taken! Click thumbnail to download.`);
+  }
+
+  function downloadSnap(dataURL, n) {
+    const a = document.createElement('a');
+    a.href = dataURL;
+    a.download = `snapshot_${n}_${Date.now()}.jpg`;
+    a.click();
+    toast('⬇️ Downloading...');
+  }
+
+  // ── HELPERS ──
+  function setDisabled(disabled) {
+    zoomSlider.disabled    = disabled;
+    brightSlider.disabled  = disabled;
+    contrastSldr.disabled  = disabled;
+    document.getElementById('stopBtn').disabled  = disabled;
+    document.getElementById('flipBtn').disabled  = disabled;
+    document.getElementById('snapBtn').disabled  = disabled;
+    document.getElementById('startBtn').disabled = !disabled;
+  }
+
+  function toast(msg, duration = 3000) {
+    const el = document.getElementById('toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(el._t);
+    el._t = setTimeout(() => el.classList.remove('show'), duration);
+  }
+
+  // Init
+  onFilter();
+  updateZoom();
+</script>
+</body>
+</html>
